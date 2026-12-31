@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { CODE_PATTERN, type Asset, type Fields } from "@/lib/assets";
+import { CODE_PATTERN, EMAIL_PATTERN, type Asset, type Fields } from "@/lib/assets";
 import { SECTIONS, type SectionId } from "@/lib/data";
 import { resetEdit, saveEdit } from "@/lib/edits";
 
@@ -20,6 +20,7 @@ export default function EditForm({ asset, assets, edited, onDone }: {
     hostname: asset.hostname,
     os: asset.os,
     status: asset.status,
+    email: asset.email,
     section: asset.section,
   });
   const [error, setError] = useState("");
@@ -29,8 +30,10 @@ export default function EditForm({ asset, assets, edited, onDone }: {
   function submit(e: React.FormEvent) {
     e.preventDefault();
     const code = fields.code.trim().toUpperCase();
+    const email = fields.email.trim();
     const taken = assets.find((a) => a.id !== asset.id && a.code.toUpperCase() === code);
     if (!fields.user.trim()) return setError("Enter a user name.");
+    if (email && !EMAIL_PATTERN.test(email)) return setError("Use an email address like name@example.com.");
     if (!CODE_PATTERN.test(code)) return setError("Use an asset code like LDV-EPC-LT-0001.");
     if (taken) return setError(`${code} is already used by ${taken.user}.`);
     if (!saveEdit(asset.id, { ...fields, code })) {
@@ -53,6 +56,11 @@ export default function EditForm({ asset, assets, edited, onDone }: {
       <label>
         User name
         <input {...text} name="user" value={fields.user} onChange={(e) => set({ user: e.target.value })} />
+      </label>
+      <label>
+        Email address
+        <input {...text} type="email" name="email" autoCapitalize="none" value={fields.email}
+          onChange={(e) => set({ email: e.target.value })} />
       </label>
       <label>
         Hostname

@@ -6,7 +6,7 @@ const font = Space_Grotesk({ subsets: ["latin"] });
 
 export const metadata: Metadata = {
   title: "Asset Finder",
-  description: "Find an asset code by user name or hostname",
+  description: "Find an asset code by user name, email or hostname",
   robots: { index: false, follow: false },
 };
 

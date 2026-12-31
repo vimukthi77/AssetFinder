@@ -102,7 +102,7 @@ export function toCode(assets: Asset[]) {
   const blocks = SECTIONS.map(({ id }) => {
     const rows = assets
       .filter((a) => a.section === id)
-      .map((a) => escape([a.code, a.user, a.hostname, a.os, a.status].join("\t").trimEnd()));
+      .map((a) => escape([a.code, a.user, a.hostname, a.os, a.status, a.email].join("\t").trimEnd()));
     return `  ${id}: \`\n${rows.join("\n")}\n\`,\n`;
   });
   return `export const ROWS: Record<SectionId, string> = {\n${blocks.join("\n")}};\n`;

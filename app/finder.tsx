@@ -75,6 +75,7 @@ function AssetCard({ asset, active, edited, onOpen }: {
         <span className="card-who">
           <span className="card-name">{asset.user}</span>
           <span className="card-sub">{asset.hostname || "No hostname"}</span>
+          {asset.email && <span className="card-sub">{asset.email}</span>}
           {edited && <span className="card-sub">Edited</span>}
         </span>
         <span className="card-code">
@@ -93,6 +94,9 @@ function AssetCard({ asset, active, edited, onOpen }: {
 function Detail({ asset, onClose, onEdit }: { asset: Asset; onClose: () => void; onEdit: () => void }) {
   const [type, number] = asset.tail.split(/-|(?<=[A-Z])(?=\d)/);
   const rows: [string, React.ReactNode][] = [
+    ["Email", asset.email || (
+      <button key="email" type="button" className="add" onClick={onEdit}>Add email</button>
+    )],
     ["Hostname", asset.hostname || "Not recorded"],
     ["System", asset.os || "Not recorded"],
     ["Section", sectionName(asset.section)],
@@ -130,6 +134,7 @@ function Detail({ asset, onClose, onEdit }: { asset: Asset; onClose: () => void;
       </dl>
       <div className="actions">
         {asset.hostname && <CopyButton text={asset.hostname} label="Copy hostname" />}
+        {asset.email && <CopyButton text={asset.email} label="Copy email" />}
         <button type="button" className="copy" onClick={onEdit}>Edit details</button>
       </div>
     </>
@@ -271,8 +276,8 @@ export default function Finder() {
                 <form className="search" role="search"
                   onSubmit={(e) => { e.preventDefault(); input.current?.blur(); }}>
                   <Icon name="search" />
-                  <input ref={input} type="search" value={query} placeholder="Name, hostname or code"
-                    aria-label="Search by name, hostname or asset code" autoComplete="off"
+                  <input ref={input} type="search" value={query} placeholder="Name, email, host or code"
+                    aria-label="Search by name, email, hostname or asset code" autoComplete="off"
                     autoCorrect="off" autoCapitalize="none" spellCheck={false} enterKeyHint="search"
                     onChange={(e) => {
                       setQuery(e.target.value);
@@ -317,7 +322,7 @@ export default function Finder() {
                       Show {found.assets.length} in other sections
                     </button>
                   ) : (
-                    <p>Try part of the name, or the last digits of the asset code.</p>
+                    <p>Try part of the name or email, or the last digits of the asset code.</p>
                   )}
                 </div>
               )}

@@ -2,7 +2,8 @@
 //
 // To update a list: copy the rows from Excel and paste them between the
 // backticks of the right section. Column order (separated by tabs):
-//   Asset Code, User Name, Hostname, Windows Version, Status (optional)
+//   Asset Code, User Name, Hostname, Windows Version, Status (optional),
+//   Email (optional; leave the Status column empty if there is no status)
 // Blank lines are ignored.
 
 export type SectionId = "epc" | "sobadhanvi" | "yugadhanvi" | "accounts";

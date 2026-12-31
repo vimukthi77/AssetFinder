@@ -216,6 +216,7 @@ dl > div {
 dt { flex: none; color: var(--soft); }
 dd { text-align: right; overflow-wrap: anywhere; }
 .status { display: inline-flex; align-items: center; gap: 8px; }
+.add { margin: -13px 0; padding: 13px 0; text-decoration: underline; text-underline-offset: 3px; }
 .detail-empty { color: var(--soft); }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; }
 

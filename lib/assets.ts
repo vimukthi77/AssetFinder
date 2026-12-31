@@ -8,10 +8,11 @@ export type Fields = {
   hostname: string;
   os: string;
   status: string;
+  email: string;
   section: SectionId;
 };
 
-export const FIELDS = ["code", "user", "hostname", "os", "status", "section"] as const;
+export const FIELDS = ["code", "user", "hostname", "os", "status", "email", "section"] as const;
 
 export type Asset = Fields & {
   id: string; // the code in data.ts; stays the same when the code is edited
@@ -19,6 +20,8 @@ export type Asset = Fields & {
   tail: string; // LT-0001
   device: Device;
 };
+
+export const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export const CODE_PATTERN = /^(.+)-((LT|DT|MB)-?\d{1,5})$/;
 
@@ -46,6 +49,7 @@ export function makeAsset(id: string, fields: Fields): Asset {
     hostname: clean(fields.hostname),
     os: formatOs(clean(fields.os)),
     status: capitalize(clean(fields.status)),
+    email: clean(fields.email),
     section: fields.section,
     device: DEVICES[parts?.[3] ?? ""] ?? "Device",
   };
@@ -56,10 +60,10 @@ function parse(section: SectionId): Asset[] {
     .split("\n")
     .filter((line) => line.trim())
     .map((line) => {
-      const [code = "", user = "", hostname = "", os = "", status = ""] = line
+      const [code = "", user = "", hostname = "", os = "", status = "", email = ""] = line
         .split("\t")
         .map((cell) => cell.trim());
-      return makeAsset(code, { code, user, hostname, os, status, section });
+      return makeAsset(code, { code, user, hostname, os, status, email, section });
     });
 }
 
@@ -78,6 +82,7 @@ const toEntry = (asset: Asset) => ({
   name: squash(asset.user),
   host: squash(asset.hostname),
   code: squash(asset.code),
+  email: squash(asset.email),
   rest: squash(`${asset.os} ${asset.device} ${asset.status} ${sectionName(asset.section)}`),
 });
 
@@ -93,7 +98,8 @@ function rank(entry: Entry, term: string): number {
   if (entry.name.includes(term)) return 5;
   if (entry.host.includes(term)) return 6;
   if (entry.code.includes(term)) return 7;
-  if (entry.rest.includes(term)) return 8;
+  if (entry.email.includes(term)) return 8;
+  if (entry.rest.includes(term)) return 9;
   return -1;
 }
 
@@ -122,9 +128,10 @@ export function search(assets: Asset[], query: string): SearchResult {
   const hits = index.flatMap((entry) => {
     const ranks = terms.map((t) => rank(entry, t));
     const byTerms = ranks.includes(-1) ? Infinity : ranks.reduce((a, b) => a + b, 0) / terms.length;
-    const byWhole = [entry.name, entry.host, entry.code].includes(whole)
+    const fields = [entry.name, entry.host, entry.code, entry.email];
+    const byWhole = fields.includes(whole)
       ? -1
-      : [entry.name, entry.host, entry.code].some((f) => f.includes(whole))
+      : fields.some((f) => f.includes(whole))
         ? 5
         : Infinity;
     const score = Math.min(byTerms, byWhole);
