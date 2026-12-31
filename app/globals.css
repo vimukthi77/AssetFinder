@@ -47,6 +47,9 @@ svg { display: block; flex: none; }
 
 h1 { font-size: 2rem; font-weight: 400; letter-spacing: -0.02em; line-height: 1.15; }
 
+.top { display: flex; align-items: center; justify-content: space-between; }
+.top .round { width: 48px; height: 48px; }
+
 /* Search and section filter stay reachable while the list scrolls */
 .finder-bar {
   position: sticky;
@@ -130,7 +133,7 @@ h1 { font-size: 2rem; font-weight: 400; letter-spacing: -0.02em; line-height: 1.
 .section-card { min-height: 104px; padding-right: 20px; }
 .section-card .card-name { font-size: 1.25rem; }
 .section-card .card-tail { font-size: 2.75rem; }
-h1 + .list { margin-top: 18px; }
+.top + .list { margin-top: 18px; }
 
 .dot { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 50%; }
 .dot[data-tone="ok"] { background: var(--ok); }

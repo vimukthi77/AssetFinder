@@ -70,6 +70,20 @@ function parse(section: SectionId): Asset[] {
 /** The assets exactly as written in data.ts, without changes made in Settings. */
 export const BASE_ASSETS: Asset[] = SECTIONS.flatMap((s) => parse(s.id));
 
+/** The next free code in a section, in the style that section already uses. */
+export function nextCode(assets: Asset[], section: SectionId, type: string) {
+  const parts = assets
+    .filter((a) => a.section === section)
+    .flatMap((a) => {
+      const m = a.code.toUpperCase().match(/^(.+)-(LT|DT|MB)(-?)(\d+)$/);
+      return m ? [{ prefix: m[1], type: m[2], dash: m[3], digits: m[4] }] : [];
+    });
+  const style = parts.find((p) => p.type === type) ?? parts[0];
+  if (!style) return "";
+  const last = Math.max(0, ...parts.filter((p) => p.type === type).map((p) => Number(p.digits)));
+  return `${style.prefix}-${type}${style.dash}${String(last + 1).padStart(style.digits.length, "0")}`;
+}
+
 export const sectionName = (id: SectionId) => SECTIONS.find((s) => s.id === id)!.name;
 
 const words = (s: string) => s.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);

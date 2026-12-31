@@ -8,7 +8,11 @@ import { SECTIONS } from "./data";
 // They are stored per asset, and only for the fields that differ from data.ts.
 type Edits = Record<string, Partial<Fields>>;
 
+// Assets added in the app are stored whole, next to the edits.
+type Added = Fields & { id: string };
+
 const KEY = "asset-finder-edits";
+const ADDED_KEY = "asset-finder-added";
 const listeners = new Set<() => void>();
 
 function subscribe(listener: () => void) {
@@ -20,11 +24,26 @@ function subscribe(listener: () => void) {
   };
 }
 
-function readRaw() {
+function read(key: string) {
   try {
-    return localStorage.getItem(KEY) ?? "";
+    return localStorage.getItem(key) ?? "";
   } catch {
     return "";
+  }
+}
+
+const readRaw = () => read(KEY);
+const readAdded = () => read(ADDED_KEY);
+
+function parseAdded(raw: string): Added[] {
+  try {
+    const value: unknown = JSON.parse(raw || "[]");
+    if (!Array.isArray(value)) return [];
+    return value.filter((a) =>
+      a && typeof a.id === "string" && FIELDS.every((f) => typeof a[f] === "string") &&
+      SECTIONS.some((s) => s.id === a.section));
+  } catch {
+    return [];
   }
 }
 
@@ -49,10 +68,10 @@ function parseEdits(raw: string): Edits {
   }
 }
 
-function write(edits: Edits) {
+function store(key: string, value: Edits | Added[]) {
   try {
-    if (Object.keys(edits).length) localStorage.setItem(KEY, JSON.stringify(edits));
-    else localStorage.removeItem(KEY);
+    if (Object.keys(value).length) localStorage.setItem(key, JSON.stringify(value));
+    else localStorage.removeItem(key);
   } catch {
     return false;
   }
@@ -60,8 +79,28 @@ function write(edits: Edits) {
   return true;
 }
 
+const write = (edits: Edits) => store(KEY, edits);
+
+const toAdded = (id: string, fields: Fields): Added => {
+  const asset = makeAsset(id, fields);
+  return { id, ...(Object.fromEntries(FIELDS.map((f) => [f, asset[f]])) as Fields) };
+};
+
+/** Returns the new asset's id, or null when the browser refuses to store it. */
+export function addAsset(fields: Fields) {
+  const id = `new-${Date.now()}`;
+  return store(ADDED_KEY, [...parseAdded(readAdded()), toAdded(id, fields)]) ? id : null;
+}
+
+export const deleteAdded = (id: string) =>
+  store(ADDED_KEY, parseAdded(readAdded()).filter((a) => a.id !== id));
+
 /** Returns false when the browser refuses to store the change. */
 export function saveEdit(id: string, fields: Fields) {
+  const added = parseAdded(readAdded());
+  if (added.some((a) => a.id === id)) {
+    return store(ADDED_KEY, added.map((a) => (a.id === id ? toAdded(id, fields) : a)));
+  }
   const base = BASE_ASSETS.find((a) => a.id === id);
   if (!base) return false;
   const next = makeAsset(id, fields);
@@ -78,10 +117,14 @@ export function resetEdit(id: string) {
   return write(edits);
 }
 
-export const resetAllEdits = () => write({});
+export function resetAllEdits() {
+  write({});
+  store(ADDED_KEY, []);
+}
 
 export function useAssets() {
   const raw = useSyncExternalStore(subscribe, readRaw, () => "");
+  const rawAdded = useSyncExternalStore(subscribe, readAdded, () => "");
   return useMemo(() => {
     const edits = parseEdits(raw);
     const editedIds = new Set<string>();
@@ -92,8 +135,12 @@ export function useAssets() {
       editedIds.add(base.id);
       return asset;
     });
-    return { assets, editedIds };
-  }, [raw]);
+    // Once an added asset has been pasted into data.ts, the local copy is no longer shown.
+    const added = parseAdded(rawAdded)
+      .filter((a) => !assets.some((b) => b.code === a.code && b.user === a.user))
+      .map((a) => makeAsset(a.id, a));
+    return { assets: [...assets, ...added], editedIds, addedIds: new Set(added.map((a) => a.id)) };
+  }, [raw, rawAdded]);
 }
 
 /** The ROWS block of data.ts, including the changes made in Settings. */

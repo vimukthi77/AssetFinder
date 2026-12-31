@@ -1,20 +1,27 @@
 "use client";
 
 import { useState } from "react";
-import { CODE_PATTERN, EMAIL_PATTERN, type Asset, type Fields } from "@/lib/assets";
+import { CODE_PATTERN, EMAIL_PATTERN, nextCode, type Asset, type Fields } from "@/lib/assets";
 import { SECTIONS, type SectionId } from "@/lib/data";
-import { resetEdit, saveEdit } from "@/lib/edits";
+import { addAsset, deleteAdded, resetEdit, saveEdit } from "@/lib/edits";
 
 const STATUSES = ["Done", "Pending", "Device not found"];
 const SYSTEMS = ["Windows 11 Pro", "Windows 11 Home", "Windows 11 Business", "Windows 10 Pro", "macOS"];
 
-export default function EditForm({ asset, assets, edited, onDone }: {
-  asset: Asset;
+const TYPES = [["LT", "Laptop"], ["DT", "Desktop"], ["MB", "MacBook"]];
+
+/** Edits `asset`, or adds a new one when there is no asset. */
+export default function EditForm({ asset, assets, section = "epc", edited, added, onDone, onAdded, onDeleted }: {
+  asset?: Asset;
   assets: Asset[];
-  edited: boolean;
+  section?: SectionId; // where a new asset starts
+  edited?: boolean;
+  added?: boolean;
   onDone: () => void;
+  onAdded?: (id: string) => void;
+  onDeleted?: () => void;
 }) {
-  const [fields, setFields] = useState<Fields>({
+  const [fields, setFields] = useState<Fields>(asset ? {
     code: asset.code,
     user: asset.user,
     hostname: asset.hostname,
@@ -22,28 +29,53 @@ export default function EditForm({ asset, assets, edited, onDone }: {
     status: asset.status,
     email: asset.email,
     section: asset.section,
+  } : {
+    code: nextCode(assets, section, "LT"),
+    user: "",
+    hostname: "",
+    os: "Windows 11 Pro",
+    status: "",
+    email: "",
+    section,
   });
+  const [type, setType] = useState("LT");
+  const [ownCode, setOwnCode] = useState(false); // typed by hand, so stop suggesting
   const [error, setError] = useState("");
   const set = (change: Partial<Fields>) => setFields((f) => ({ ...f, ...change }));
-  const statuses = STATUSES.includes(asset.status) || !asset.status ? STATUSES : [...STATUSES, asset.status];
+  function suggest(change: Partial<Fields>, nextType: string) {
+    const next = { ...fields, ...change };
+    if (!asset && !ownCode) next.code = nextCode(assets, next.section, nextType);
+    setFields(next);
+  }
+  const statuses = !asset?.status || STATUSES.includes(asset.status) ? STATUSES : [...STATUSES, asset.status];
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
     const code = fields.code.trim().toUpperCase();
     const email = fields.email.trim();
-    const taken = assets.find((a) => a.id !== asset.id && a.code.toUpperCase() === code);
+    const taken = assets.find((a) => a.id !== asset?.id && a.code.toUpperCase() === code);
     if (!fields.user.trim()) return setError("Enter a user name.");
     if (email && !EMAIL_PATTERN.test(email)) return setError("Use an email address like name@example.com.");
     if (!CODE_PATTERN.test(code)) return setError("Use an asset code like LDV-EPC-LT-0001.");
     if (taken) return setError(`${code} is already used by ${taken.user}.`);
-    if (!saveEdit(asset.id, { ...fields, code })) {
-      return setError("This browser blocked saving. Turn off private browsing and try again.");
+    const blocked = "This browser blocked saving. Turn off private browsing and try again.";
+    if (!asset) {
+      const id = addAsset({ ...fields, code });
+      if (!id) return setError(blocked);
+      return onAdded?.(id);
     }
+    if (!saveEdit(asset.id, { ...fields, code })) return setError(blocked);
     onDone();
   }
 
+  function remove() {
+    if (!asset || !window.confirm(`Delete ${asset.user} (${asset.code})?`)) return;
+    if (!deleteAdded(asset.id)) return setError("This browser blocked the change. Try again.");
+    onDeleted?.();
+  }
+
   function reset() {
-    if (!window.confirm(`Undo all changes to ${asset.user}?`)) return;
+    if (!asset || !window.confirm(`Undo all changes to ${asset.user}?`)) return;
     resetEdit(asset.id);
     onDone();
   }
@@ -52,7 +84,21 @@ export default function EditForm({ asset, assets, edited, onDone }: {
 
   return (
     <form className="edit" onSubmit={submit} noValidate>
-      <h2 className="detail-name">Edit details</h2>
+      <h2 className="detail-name">{asset ? "Edit details" : "Add asset"}</h2>
+      {!asset && (
+        <label>
+          Device
+          <select name="type" value={type}
+            onChange={(e) => {
+              const next = e.target.value;
+              const os = next === "MB" ? "macOS" : fields.os === "macOS" ? "Windows 11 Pro" : fields.os;
+              setType(next);
+              suggest({ os }, next);
+            }}>
+            {TYPES.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+          </select>
+        </label>
+      )}
       <label>
         User name
         <input {...text} name="user" value={fields.user} onChange={(e) => set({ user: e.target.value })} />
@@ -70,7 +116,7 @@ export default function EditForm({ asset, assets, edited, onDone }: {
       <label>
         Asset code
         <input {...text} name="code" autoCapitalize="characters" value={fields.code}
-          onChange={(e) => set({ code: e.target.value })} />
+          onChange={(e) => { setOwnCode(true); set({ code: e.target.value }); }} />
       </label>
       <label>
         System
@@ -80,7 +126,7 @@ export default function EditForm({ asset, assets, edited, onDone }: {
       <label>
         Section
         <select name="section" value={fields.section}
-          onChange={(e) => set({ section: e.target.value as SectionId })}>
+          onChange={(e) => suggest({ section: e.target.value as SectionId }, type)}>
           {SECTIONS.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
         </select>
       </label>
@@ -93,8 +139,9 @@ export default function EditForm({ asset, assets, edited, onDone }: {
       </label>
       <p className="error" role="alert">{error}</p>
       <div className="actions">
-        <button type="submit" className="copy primary">Save changes</button>
+        <button type="submit" className="copy primary">{asset ? "Save changes" : "Add asset"}</button>
         <button type="button" className="copy" onClick={onDone}>Cancel</button>
+        {added && <button type="button" className="copy" onClick={remove}>Delete asset</button>}
         {edited && <button type="button" className="copy" onClick={reset}>Undo changes</button>}
       </div>
     </form>
