@@ -21,7 +21,7 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-button, input { font: inherit; color: inherit; }
+button, input, select { font: inherit; color: inherit; }
 button {
   border: 0;
   background: none;
@@ -179,7 +179,7 @@ h1 + .list { margin-top: 18px; }
   color: var(--ink);
   font-size: 0.9375rem;
 }
-.detail-top .copy { background: var(--ink); color: var(--white); }
+.detail-top .copy, .copy.primary { background: var(--ink); color: var(--white); }
 
 .full-code { margin-top: 28px; font-size: 1.25rem; user-select: all; }
 
@@ -217,6 +217,28 @@ dt { flex: none; color: var(--soft); }
 dd { text-align: right; overflow-wrap: anywhere; }
 .status { display: inline-flex; align-items: center; gap: 8px; }
 .detail-empty { color: var(--soft); }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* Settings */
+.settings-intro { display: grid; gap: 10px; margin-top: 10px; color: var(--soft); font-size: 0.9375rem; line-height: 1.4; }
+
+.edit { display: grid; gap: 14px; }
+.edit .detail-name { margin: 8px 0 6px; }
+.edit label { display: grid; gap: 6px; color: var(--soft); font-size: 0.875rem; }
+.edit input, .edit select {
+  width: 100%;
+  min-width: 0;
+  height: 52px;
+  padding: 0 16px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--white);
+  color: var(--ink);
+  font-size: 1.0625rem;
+}
+.edit input:focus-visible, .edit select:focus-visible { outline: 2px solid var(--ink); outline-offset: 0; }
+.error { color: #b4232a; font-size: 0.9375rem; }
+.error:empty { display: none; }
 
 /* Phones and small tablets: details cover the list, which keeps its scroll position */
 @media (max-width: 859px) {

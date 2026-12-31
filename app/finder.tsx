@@ -2,12 +2,15 @@
 
 import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ASSETS, search, sectionName, type Asset } from "@/lib/assets";
+import { search, sectionName, type Asset } from "@/lib/assets";
 import { SECTIONS, type SectionId } from "@/lib/data";
+import { resetAllEdits, toCode, useAssets } from "@/lib/edits";
+import EditForm from "./edit-form";
 
 const ICONS = {
   search: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14ZM16 16l4 4",
   sections: "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z",
+  settings: "M4 7h9M19 7h1M4 17h1M11 17h9M16 4.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5ZM8 14.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5Z",
   back: "M19 12H5M11 6l-6 6 6 6",
   close: "M6 6l12 12M18 6 6 18",
 };
@@ -60,13 +63,19 @@ function CopyButton({ text, label }: { text: string; label: string }) {
   );
 }
 
-function AssetCard({ asset, active, onOpen }: { asset: Asset; active: boolean; onOpen: () => void }) {
+function AssetCard({ asset, active, edited, onOpen }: {
+  asset: Asset;
+  active: boolean;
+  edited: boolean;
+  onOpen: () => void;
+}) {
   return (
     <li>
       <button type="button" className="card" data-active={active} onClick={onOpen}>
         <span className="card-who">
           <span className="card-name">{asset.user}</span>
           <span className="card-sub">{asset.hostname || "No hostname"}</span>
+          {edited && <span className="card-sub">Edited</span>}
         </span>
         <span className="card-code">
           <span className="card-sub">{asset.prefix}</span>
@@ -81,7 +90,7 @@ function AssetCard({ asset, active, onOpen }: { asset: Asset; active: boolean; o
   );
 }
 
-function Detail({ asset, onClose }: { asset: Asset; onClose: () => void }) {
+function Detail({ asset, onClose, onEdit }: { asset: Asset; onClose: () => void; onEdit: () => void }) {
   const [type, number] = asset.tail.split(/-|(?<=[A-Z])(?=\d)/);
   const rows: [string, React.ReactNode][] = [
     ["Hostname", asset.hostname || "Not recorded"],
@@ -119,16 +128,38 @@ function Detail({ asset, onClose }: { asset: Asset; onClose: () => void }) {
           </div>
         ))}
       </dl>
-      {asset.hostname && <CopyButton text={asset.hostname} label="Copy hostname" />}
+      <div className="actions">
+        {asset.hostname && <CopyButton text={asset.hostname} label="Copy hostname" />}
+        <button type="button" className="copy" onClick={onEdit}>Edit details</button>
+      </div>
     </>
   );
 }
 
-function SectionList({ onPick }: { onPick: (id: SectionId) => void }) {
+function SettingsIntro({ assets, editedCount }: { assets: Asset[]; editedCount: number }) {
+  return (
+    <div className="settings-intro">
+      <p>Select an asset to change its details. Changes are saved on this device only.</p>
+      {editedCount > 0 && (
+        <>
+          <p>{editedCount} {editedCount === 1 ? "asset" : "assets"} changed on this device.</p>
+          <div className="actions">
+            <CopyButton text={toCode(assets)} label="Copy updated list" />
+            <button type="button" className="copy" onClick={() => {
+              if (window.confirm("Undo all changes on this device?")) resetAllEdits();
+            }}>Undo all</button>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function SectionList({ assets, onPick }: { assets: Asset[]; onPick: (id: SectionId) => void }) {
   return (
     <ul className="list">
       {SECTIONS.map((section) => {
-        const items = ASSETS.filter((a) => a.section === section.id);
+        const items = assets.filter((a) => a.section === section.id);
         const counts = [["Laptop", "laptops"], ["Desktop", "desktops"], ["MacBook", "MacBooks"]]
           .map(([device, label]) => [items.filter((a) => a.device === device).length, label] as const)
           .filter(([n]) => n > 0)
@@ -152,6 +183,7 @@ function SectionList({ onPick }: { onPick: (id: SectionId) => void }) {
 
 export default function Finder() {
   const params = useSearchParams();
+  const { assets, editedIds } = useAssets();
   const [query, setQuery] = useState("");
   const input = useRef<HTMLInputElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
@@ -160,18 +192,20 @@ export default function Finder() {
 
   const section = SECTIONS.find((s) => s.id === params.get("section"))?.id ?? null;
   const showSections = params.get("view") === "sections";
-  const selected = ASSETS.find((a) => a.code === params.get("asset")) ?? null;
-  const selectedCode = selected?.code;
+  const showSettings = params.get("view") === "settings";
+  const selected = assets.find((a) => a.id === params.get("asset")) ?? null;
+  const selectedId = selected?.id;
+  const editing = params.get("edit") === "1";
 
-  const found = useMemo(() => search(query), [query]);
+  const found = useMemo(() => search(assets, query), [assets, query]);
   const visible = section ? found.assets.filter((a) => a.section === section) : found.assets;
   const searching = query.trim() !== "";
 
   useEffect(() => {
-    if (!selectedCode) return;
+    if (!selectedId) return;
     detail.current?.scrollTo(0, 0);
     detail.current?.focus({ preventScroll: true });
-  }, [selectedCode]);
+  }, [selectedId, editing]);
 
   // Screens live in the URL, so the phone's back button works and links can be shared.
   function go(changes: Record<string, string | null>, mode: "push" | "replace") {
@@ -185,9 +219,9 @@ export default function Finder() {
     else window.history.replaceState(null, "", url);
   }
 
-  function openAsset(code: string) {
+  function openAsset(id: string) {
     if (!selected) openedHere.current = true;
-    go({ asset: code }, selected ? "replace" : "push");
+    go({ asset: id, edit: showSettings ? "1" : null }, selected ? "replace" : "push");
   }
 
   function closeAsset() {
@@ -195,30 +229,42 @@ export default function Finder() {
       openedHere.current = false;
       window.history.back();
     } else {
-      go({ asset: null }, "replace");
+      go({ asset: null, edit: null }, "replace");
     }
   }
 
+  function closeEdit() {
+    if (showSettings) closeAsset();
+    else go({ edit: null }, "replace");
+  }
+
   function pickSection(id: SectionId | null) {
-    go({ section: id, view: null }, showSections ? "push" : "replace");
+    if (showSections) go({ section: id, view: null }, "push");
+    else go({ section: id }, "replace");
     scroller.current?.scrollTo(0, 0);
   }
 
   function openSearch() {
-    if (showSections) go({ view: null }, "push");
+    if (showSections || showSettings) go({ view: null, asset: null, edit: null }, "push");
     scroller.current?.scrollTo(0, 0);
     // Wait for the search field to be back on screen before focusing it.
     setTimeout(() => input.current?.focus(), 50);
+  }
+
+  function openView(view: "sections" | "settings") {
+    if (params.get("view") !== view) go({ view, asset: null, edit: null }, "push");
+    scroller.current?.scrollTo(0, 0);
   }
 
   return (
     <main className="stage">
       <section className="panel" data-covered={!!selected} aria-label="Find an asset">
         <div className="scroll" ref={scroller}>
-          <h1>{showSections ? "Sections" : "Asset Finder"}</h1>
+          <h1>{showSections ? "Sections" : showSettings ? "Settings" : "Asset Finder"}</h1>
+          {showSettings && <SettingsIntro assets={assets} editedCount={editedIds.size} />}
 
           {showSections ? (
-            <SectionList onPick={(id) => { setQuery(""); pickSection(id); }} />
+            <SectionList assets={assets} onPick={(id) => { setQuery(""); pickSection(id); }} />
           ) : (
             <>
               <div className="finder-bar">
@@ -258,7 +304,8 @@ export default function Finder() {
 
               <ul className="list">
                 {visible.map((asset, i) => (
-                  <AssetCard key={asset.code} asset={asset} onOpen={() => openAsset(asset.code)}
+                  <AssetCard key={asset.id} asset={asset} onOpen={() => openAsset(asset.id)}
+                    edited={editedIds.has(asset.id)}
                     active={selected ? asset === selected : searching && !found.close && i === 0} />
                 ))}
               </ul>
@@ -280,24 +327,30 @@ export default function Finder() {
 
         <nav className="nav" aria-label="Main">
           <button type="button" className="round" aria-label="Search"
-            aria-current={!showSections ? "page" : undefined} onClick={openSearch}>
+            aria-current={!showSections && !showSettings ? "page" : undefined} onClick={openSearch}>
             <Icon name="search" />
           </button>
           <button type="button" className="round" aria-label="Sections"
             aria-current={showSections ? "page" : undefined}
-            onClick={() => {
-              if (!showSections) go({ view: "sections" }, "push");
-              scroller.current?.scrollTo(0, 0);
-            }}>
+            onClick={() => openView("sections")}>
             <Icon name="sections" />
+          </button>
+          <button type="button" className="round" aria-label="Settings"
+            aria-current={showSettings ? "page" : undefined}
+            onClick={() => openView("settings")}>
+            <Icon name="settings" />
           </button>
         </nav>
       </section>
 
       <section className="panel detail" data-open={!!selected} ref={detail} tabIndex={-1}
         aria-label="Asset details">
-        {selected
-          ? <Detail key={selected.code} asset={selected} onClose={closeAsset} />
+        {selected && editing
+          ? <EditForm key={selected.id} asset={selected} assets={assets}
+              edited={editedIds.has(selected.id)} onDone={closeEdit} />
+          : selected
+          ? <Detail key={selected.id} asset={selected} onClose={closeAsset}
+              onEdit={() => go({ edit: "1" }, "replace")} />
           : <p className="detail-empty">Select an asset to see its details.</p>}
       </section>
     </main>

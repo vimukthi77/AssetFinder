@@ -2,17 +2,25 @@ import { ROWS, SECTIONS, type SectionId } from "./data";
 
 export type Device = "Laptop" | "Desktop" | "MacBook" | "Device";
 
-export type Asset = {
+export type Fields = {
   code: string; // LDV-EPC-LT-0001
-  prefix: string; // LDV-EPC
-  tail: string; // LT-0001
   user: string;
   hostname: string;
   os: string;
   status: string;
   section: SectionId;
+};
+
+export const FIELDS = ["code", "user", "hostname", "os", "status", "section"] as const;
+
+export type Asset = Fields & {
+  id: string; // the code in data.ts; stays the same when the code is edited
+  prefix: string; // LDV-EPC
+  tail: string; // LT-0001
   device: Device;
 };
+
+export const CODE_PATTERN = /^(.+)-((LT|DT|MB)-?\d{1,5})$/;
 
 const DEVICES: Record<string, Device> = { LT: "Laptop", DT: "Desktop", MB: "MacBook" };
 
@@ -21,7 +29,26 @@ const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1).toLower
 function formatOs(raw: string) {
   if (!raw) return "";
   if (/^mac/i.test(raw)) return raw.replace(/^mac\s*(os)?/i, "macOS").trim();
-  return "Windows " + raw.split(/\s+/).map(capitalize).join(" ");
+  return "Windows " + raw.replace(/^windows\s*/i, "").split(/\s+/).map(capitalize).join(" ");
+}
+
+const clean = (s: string) => s.replace(/\s+/g, " ").trim();
+
+export function makeAsset(id: string, fields: Fields): Asset {
+  const code = clean(fields.code);
+  const parts = code.match(CODE_PATTERN);
+  return {
+    id,
+    code,
+    prefix: parts?.[1] ?? "",
+    tail: parts?.[2] ?? code,
+    user: clean(fields.user),
+    hostname: clean(fields.hostname),
+    os: formatOs(clean(fields.os)),
+    status: capitalize(clean(fields.status)),
+    section: fields.section,
+    device: DEVICES[parts?.[3] ?? ""] ?? "Device",
+  };
 }
 
 function parse(section: SectionId): Asset[] {
@@ -32,29 +59,19 @@ function parse(section: SectionId): Asset[] {
       const [code = "", user = "", hostname = "", os = "", status = ""] = line
         .split("\t")
         .map((cell) => cell.trim());
-      const parts = code.match(/^(.*?)-((LT|DT|MB)-?\d+)$/);
-      return {
-        code,
-        prefix: parts?.[1] ?? "",
-        tail: parts?.[2] ?? code,
-        user,
-        hostname,
-        os: formatOs(os),
-        status: status && capitalize(status),
-        section,
-        device: DEVICES[parts?.[3] ?? ""] ?? "Device",
-      };
+      return makeAsset(code, { code, user, hostname, os, status, section });
     });
 }
 
-export const ASSETS: Asset[] = SECTIONS.flatMap((s) => parse(s.id));
+/** The assets exactly as written in data.ts, without changes made in Settings. */
+export const BASE_ASSETS: Asset[] = SECTIONS.flatMap((s) => parse(s.id));
 
 export const sectionName = (id: SectionId) => SECTIONS.find((s) => s.id === id)!.name;
 
 const words = (s: string) => s.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
 const squash = (s: string) => words(s).join("");
 
-const INDEX = ASSETS.map((asset) => ({
+const toEntry = (asset: Asset) => ({
   asset,
   nameWords: words(asset.user),
   hostWords: words(asset.hostname),
@@ -62,9 +79,9 @@ const INDEX = ASSETS.map((asset) => ({
   host: squash(asset.hostname),
   code: squash(asset.code),
   rest: squash(`${asset.os} ${asset.device} ${asset.status} ${sectionName(asset.section)}`),
-}));
+});
 
-type Entry = (typeof INDEX)[number];
+type Entry = ReturnType<typeof toEntry>;
 
 // Lower is better; -1 means the term is not found in this asset.
 function rank(entry: Entry, term: string): number {
@@ -95,13 +112,14 @@ function editDistance(a: string, b: string) {
 export type SearchResult = { assets: Asset[]; close: boolean };
 
 /** `close` is true when nothing matched and the assets are similar spellings. */
-export function search(query: string): SearchResult {
+export function search(assets: Asset[], query: string): SearchResult {
   const terms = words(query);
-  if (!terms.length) return { assets: ASSETS, close: false };
+  if (!terms.length) return { assets, close: false };
+  const index = assets.map(toEntry);
 
   // The whole query without separators ("epclapamali", "lt0001") also counts.
   const whole = terms.join("");
-  const hits = INDEX.flatMap((entry) => {
+  const hits = index.flatMap((entry) => {
     const ranks = terms.map((t) => rank(entry, t));
     const byTerms = ranks.includes(-1) ? Infinity : ranks.reduce((a, b) => a + b, 0) / terms.length;
     const byWhole = [entry.name, entry.host, entry.code].includes(whole)
@@ -116,7 +134,7 @@ export function search(query: string): SearchResult {
     return { assets: hits.sort((a, b) => a.score - b.score).map((h) => h.asset), close: false };
   }
 
-  const near = INDEX.flatMap((entry) => {
+  const near = index.flatMap((entry) => {
     const pool = [...entry.nameWords, ...entry.hostWords].filter((w) => w.length > 3);
     let total = 0;
     for (const term of terms) {
